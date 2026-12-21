@@ -1,0 +1,12 @@
+{
+  "name": "vadzim-skills",
+  "description": "Claude skills by Vadzim Zylevich",
+  "owner": { "name": "Vadzim Zylevich", "url": "https://github.com/01vadim10" },
+  "plugins": [
+    {
+      "name": "cinematic-slides",
+      "source": "./plugins/cinematic-slides",
+      "description": "Cinematic talk decks: every slide a live WebGL scene with timed beats, shader transitions, speaker notes and presenter keys, as one HTML page."
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "cinematic-slides",
+  "version": "1.0.0",
+  "description": "Cinematic talk decks: every slide a live WebGL scene with timed beats, shader transitions, speaker notes and presenter keys, as one HTML page.",
+  "author": { "name": "Vadzim Zylevich" },
+  "license": "MIT",
+  "keywords": ["slides", "presentation", "webgl", "three.js", "skill"]
+}
