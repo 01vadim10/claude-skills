@@ -2,7 +2,7 @@
    The world itself, the thing the slide is about, is yours to build. */
 
 /* ---------- random and noise, the same on every run ---------- */
-const rng = (seed = 7) => () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const rng = (seed = 7) => { seed = Math.abs(seed) % 2147483647 || 7; return () => (seed = seed * 16807 % 2147483647) / 2147483647; };
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
 const noise2 = (x, y) => { const i = Math.floor(x), j = Math.floor(y), f = ease.io(x - i), g = ease.io(y - j);
   return mix(mix(hash2(i, j), hash2(i + 1, j), f), mix(hash2(i, j + 1), hash2(i + 1, j + 1), f), g); };
@@ -93,22 +93,27 @@ function roundRect(w, h, r) {
   s.lineTo(-x + q, y); s.quadraticCurveTo(-x, y, -x, y - q); s.lineTo(-x, -y + q); s.quadraticCurveTo(-x, -y, -x + q, -y);
   return s;
 }
-/* An SVG path (a logo shape) or a list of [x, y] points (a border, y down) as a Shape, w wide and centred, ready for ExtrudeGeometry. */
+/* An SVG path (a logo) or a list of [x, y] points (a border), y down as on a screen, as a Shape w wide and centred, ready for
+   ExtrudeGeometry. A path of several parts becomes a list of Shapes; a part inside another one is a hole in it. */
 function shapeOf(d, w = 6, steps = 260) {
-  let q;
+  let parts;
   if (typeof d === 'string') {
-    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d);
-    const n = p.getTotalLength(); q = Array.from({ length: steps }, (_, i) => p.getPointAtLength(n * i / steps));
-  } else { q = d.map(([x, y]) => ({ x, y })); steps = q.length; }
-  const xs = q.map(a => a.x), ys = q.map(a => a.y);
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'), long = s => { p.setAttribute('d', s); return p.getTotalLength(); };
+    const starts = [...d.matchAll(/m/gi)].map(m => m.index), ends = starts.map((_, i) => long(d.slice(0, starts[i + 1]))), n = long(d);      // every M begins a part
+    parts = ends.map((b, i) => { const a = ends[i - 1] ?? 0, m = Math.max(24, Math.round(steps * (b - a) / n)); return b - a < n * 1e-5 ? [] : Array.from({ length: m }, (_, j) => p.getPointAtLength(a + (b - a) * (i && !j ? 1e-4 : j / m))); }).filter(q => q.length);
+  } else parts = [d.map(([x, y]) => ({ x, y }))];
+  const xs = parts.flat().map(a => a.x), ys = parts.flat().map(a => a.y);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), W = Math.max(...xs) - x0, H = Math.max(...ys) - y0, k = w / W;
   // points on a straight run add nothing, and make bevels fold over themselves
-  const at = i => q[(i + steps) % steps], turn = (a, b, c) => Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x));
-  const keep = q.filter((b, i) => turn(at(i - 1), b, at(i + 1)) > 1e-4 * W * W / steps);
-  return new THREE.Shape((keep.length > 2 ? keep : q).map(a => new THREE.Vector2((a.x - x0 - W / 2) * k, (H / 2 - a.y + y0) * k)));
+  const turn = (a, b, c) => Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)), points = q => { const keep = q.filter((b, i) => turn(q.at(i - 1), b, q[(i + 1) % q.length]) > 1e-4 * W * W / q.length); return (keep.length > 2 ? keep : q).map(a => new THREE.Vector2((a.x - x0 - W / 2) * k, (H / 2 - a.y + y0) * k)); };
+  const has = (q, { x, y }) => q.reduce((is, a, i) => { const b = q.at(i - 1); return (a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x ? !is : is; }, false);
+  const around = parts.map(q => parts.filter(o => o !== q && has(o, q[0]))), shapes = parts.map((q, i) => around[i].length % 2 ? null : new THREE.Shape(points(q)));
+  parts.forEach((q, i) => { if (!shapes[i]) shapes[parts.indexOf(around[i].find(o => around[parts.indexOf(o)].length === around[i].length - 1))]?.holes.push(new THREE.Path(points(q))); });
+  const out = shapes.filter(Boolean); return out.length === 1 ? out[0] : out;
 }
 /* A box with rounded corners and a small bevel. The bevel catches the light, which is what makes it look like an object. */
-function slab(w, h, d, r = .06, bevel = Math.min(.02, d / 4)) {
+function slab(w, h, d, r = .06, bevel = Math.min(.02, d / 4, w / 4, h / 4)) {
+  bevel = Math.min(bevel, d * .49, w * .49, h * .49);      // more would turn it inside out
   const g = new THREE.ExtrudeGeometry(roundRect(w - bevel * 2, h - bevel * 2, r), { depth: d - bevel * 2, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, curveSegments: 6 });
   return g.translate(0, 0, -d / 2 + bevel);
 }
@@ -143,7 +148,8 @@ function decal(w, h, draw, { px = 512, lit = false } = {}) {
   const [c, g] = sheet(px, px * h / w), t = textureOf(c), redo = fn => { g.clearRect(0, 0, c.width, c.height); g.textAlign = 'center'; g.textBaseline = 'middle'; fn(g, c.width, c.height); t.needsUpdate = true; };
   redo(draw);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lit ? mat('#ffffff', { map: t, transparent: true, rough: .8 }) : flat(t));
-  m.renderOrder = 3; m.redraw = redo;
+  m.renderOrder = 3; m.receiveShadow = lit; m.redraw = fn => redo(draw = fn);
+  document.fonts.addEventListener?.('loadingdone', () => redo(draw));      // lettered with a font that came late
   return m;
 }
 /* Paint only the blurred shadow of what is drawn 2000 px to the left. Works in Safari, whose canvas has no filter. */
@@ -167,7 +173,8 @@ function screenshot(name, { w = 6, radius = .012, shadow = .5, crop = null } = {
 function photo(name, w, h) {
   const im = pic(name), a = w / h, b = im.width / im.height, sw = b > a ? im.height * a : im.width, sh = b > a ? im.height : im.width / a;
   const [c, g] = sheet(Math.min(sw, 2400), Math.min(sw, 2400) / a); g.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, 0, 0, c.width, c.height);
-  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), flat(textureOf(c)));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), flat(textureOf(c))); m.userData = { pic: name, photo: true };
+  return m;
 }
 /* A round light that really reaches zero at its edge, so no square shows. through: true keeps a floor from cutting it in half. */
 let glowMap;
@@ -239,6 +246,7 @@ const LOOKS = {
   night: { top: '#050914', horizon: '#16264a', sun: '#a9c1ff', power: .9, dir: [-4, 7, 4], amb: .5, glow: .1, disc: 0, clouds: 0, stars: 900, fog: [16, 95] },
   studio: { top: '#d3dbe2', horizon: '#f1f3f5', sun: '#fff6ea', power: 3, dir: [6, 5.5, 4], amb: .6, glow: 0, disc: 0, clouds: 0, soft: true, fog: [20, 90] },
 };
+let SKYMIX = null;
 /* One light set-up per world: sky, fog, sun and reflections all come from the same few colours, so the ground meets
    the sky without a band. Any key of a look can be overridden: world({ look: 'day', top: C.pool, horizon: C.tile }). */
 function world(o = {}) {
@@ -250,10 +258,16 @@ function world(o = {}) {
     fragmentShader: SKYGLSL + 'varying vec3 vD; void main(){ gl_FragColor = vec4(max(skyC(normalize(vD)), 0.), 1.); }' }));
   dome.renderOrder = -10; dome.frustumCulled = false;
   // Reflections and ambient light are baked from the same sky, once.
-  const room = new THREE.Scene(); room.add(dome);
-  if (k.soft) for (const [x, y, z, s, p] of [[-7, 6, 5, 6, 5], [8, 5, 2, 4, 3], [0, 9, -6, 8, 2]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshBasicMaterial({ color: col('#ffffff').multiplyScalar(p), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); room.add(m); }
-  const pm = new THREE.PMREMGenerator(R); sc.environment = pm.fromScene(room, .02, .1, 700).texture; pm.dispose();
-  sc.environmentIntensity = k.amb; skyU.uDisc.value = k.disc;
+  const room = new THREE.Scene(), boxes = []; room.add(new THREE.Mesh(dome.geometry, dome.material));
+  if (k.soft) for (const [x, y, z, s, p] of [[-7, 6, 5, 6, 5], [8, 5, 2, 4, 3], [0, 9, -6, 8, 2]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); room.add(m); boxes.push([m.material.color, p]); }
+  const bake = (gain = 1) => { boxes.forEach(([c, p]) => c.setScalar(p * gain)); skyU.uDisc.value = 0; const pm = new THREE.PMREMGenerator(R), t = pm.fromScene(room, .02, .1, 700).texture; pm.dispose(); skyU.uDisc.value = k.disc; return t; };
+  const sky = sc.environment = bake(), skies = new Map(); sc.environmentIntensity = k.amb;
+  let half = null, halfAt = '', stars = null;             // the sky between two skies: both are laid out alike, so mixing them is enough
+  const between = (next, e, name) => {
+    if (!half) { half = target({ hdr: true, w: sky.image.width, h: sky.image.height }); half.texture.mapping = sky.mapping; }
+    if (halfAt !== name + e) { halfAt = name + e; SKYMIX ??= pass('uniform sampler2D tA, tB; uniform float uK; varying vec2 vUv; void main(){ gl_FragColor = mix(texture2D(tA, vUv), texture2D(tB, vUv), uK); }', { tA: null, tB: null, uK: 0 }); SKYMIX.u.tA.value = sky; SKYMIX.u.tB.value = next; SKYMIX.u.uK.value = e; SKYMIX.render(half); }
+    return half.texture;
+  };
   if (!k.back) sc.add(dome);
   if (k.fog && (!k.back || o.fog)) sc.fog = new THREE.Fog(k.horizon, ...k.fog);
   const sun = new THREE.DirectionalLight(k.sun, k.power), a = k.area;
@@ -261,7 +275,7 @@ function world(o = {}) {
   Object.assign(sun.shadow.camera, { left: -a, right: a, top: a, bottom: -a, near: 1, far: 90 });
   const fill = new THREE.HemisphereLight('#ffffff', '#ffffff', 0);
   sc.add(sun, sun.target, fill);
-  if (k.stars) { const r = rng(9); const st = points(k.stars <= 1 ? k.stars * 900 : k.stars, p => { const t = r() * 6.283, y = .06 + r() * .9, q = Math.sqrt(1 - y * y); p.x = Math.cos(t) * q * 420; p.y = y * 420; p.z = Math.sin(t) * q * 420; p.size = .7 + r() ** 4 * 2.6; }, { color: '#dfe8ff', power: 1.1 }); st.renderOrder = -9; dome.add(st); }
+  if (k.stars) { const r = rng(9); stars = points(k.stars <= 1 ? k.stars * 900 : k.stars, p => { const t = r() * 6.283, y = .06 + r() * .9, q = Math.sqrt(1 - y * y); p.x = Math.cos(t) * q * 420; p.y = y * 420; p.z = Math.sin(t) * q * 420; p.size = .7 + r() ** 4 * 2.6; }, { color: '#dfe8ff', power: 1.1 }); stars.renderOrder = -9; dome.add(stars); }
 
   const pos = new THREE.Vector3(), eye = new THREE.Vector3(), tmp = new THREE.Vector3(), ink = new THREE.Color();
   let aspect = 16 / 9, fov = k.fov, shift = [0, 0], mir = null;
@@ -311,15 +325,18 @@ function world(o = {}) {
       dome.position.copy(pos); fov = f; shift = x; skyU.uSkyT.value = s.t; lens();
       w.focus.k = bl; w.focus.d = Math.max(.2, -tmp.set(...fo).applyMatrix4(cam.matrixWorldInverse).z);
     },
-    /* Change the light of the whole world: w.mood({ top, horizon, sun, power, amb }, k) with k from 0 to 1. */
+    /* Change the light of the whole world: w.mood({ top, horizon, low, sun, power, amb, glow }, k) with k from 0 to 1. The new sky is
+       baked too, while the page loads, so metal has it to reflect. After four skies per world a plain light from above and below stands in. */
     mood(to, e) {
-      for (const [u, key] of [['uTop', 'top'], ['uHor', 'horizon'], ['uSunC', 'sun']]) skyU[u].value.set(k[key]).lerp(ink.set(to[key] ?? k[key]), e);
-      skyU.uLow.value.copy(skyU.uHor.value); if (sc.fog) sc.fog.color.copy(skyU.uHor.value); sun.color.copy(skyU.uSunC.value);
-      sun.intensity = mix(k.power, to.power ?? k.power, e); skyU.uGlow.value = mix(k.glow, to.glow ?? k.glow, e);
-      sc.environmentIntensity = k.amb * (1 - e); fill.color.copy(skyU.uTop.value).lerp(skyU.uHor.value, .5); fill.groundColor.copy(skyU.uHor.value).multiplyScalar(.5); fill.intensity = Math.PI * (to.amb ?? k.amb) * e;
+      const set = e => { for (const [u, was, is] of [['uTop', k.top, to.top], ['uHor', k.horizon, to.horizon], ['uLow', k.low ?? k.horizon, to.low ?? k.low ?? to.horizon], ['uSunC', k.sun, to.sun]]) skyU[u].value.set(was).lerp(ink.set(is ?? was), e); skyU.uGlow.value = mix(k.glow, to.glow ?? k.glow, e); };
+      const name = [to.top, to.horizon, to.low, to.sun, to.glow].join(); if (!compiling && !skies.has(name) && skies.size < 4) { set(1); const t = bake((to.power ?? k.power) / k.power); skies.set(name, t); between(t, .5, name); }
+      const next = skies.get(name), amb = mix(k.amb, to.amb ?? k.amb, e), plain = next ? 0 : e, top = ink.set(to.top ?? k.top), light = top.r * .21 + top.g * .72 + top.b * .07;
+      set(e); if (sc.fog) sc.fog.color.copy(skyU.uHor.value); sun.color.copy(skyU.uSunC.value); sun.intensity = mix(k.power, to.power ?? k.power, e);
+      sc.environment = !next || e <= 0 ? sky : e >= 1 ? next : between(next, e, name); sc.environmentIntensity = amb * (1 - plain); if (stars) stars.fade = light > .04 ? 1 - e : 1;
+      fill.color.copy(skyU.uTop.value).lerp(skyU.uHor.value, .5); fill.groundColor.copy(skyU.uHor.value).multiplyScalar(.5); fill.intensity = Math.PI * amb * plain;
     },
-    /* Off stage a world gives its shadow map back, so a long talk does not fill a phone's memory. */
-    sleep() { sun.shadow.map?.dispose(); sun.shadow.map = null; mir?.rt.dispose(); },
+    /* Off stage a world gives its shadow maps back, so a long talk does not fill a phone's memory. */
+    sleep() { sc.traverse(o => { if (o.shadow?.map) { o.shadow.map.dispose(); o.shadow.map = null; } }); mir?.rt.dispose(); half?.dispose(); halfAt = ''; },
     /* What a flat surface at height y shows. water() and polish() call this; one height per world. */
     mirror(y, surface) {
       mir ??= { y, hide: [], cam: new THREE.PerspectiveCamera(), plane: new THREE.Plane(), rt: target({ hdr: true, depth: true, samples: HDR.samples }), u: { uMir: { value: null }, uMirS: { value: new THREE.Vector2(1, 1) } } };
@@ -447,7 +464,7 @@ function sculpt(d, [lo, hi], cell = .02) {
    into each other. cutAt: a shape cut off by another. */
 const bone = (x, y, z, a, b, r0, r1 = r0) => { const u = b[0] - a[0], v = b[1] - a[1], w = b[2] - a[2], p = x - a[0], q = y - a[1], r = z - a[2], t = clamp((p * u + q * v + r * w) / (u * u + v * v + w * w || 1)); return Math.hypot(p - u * t, q - v * t, r - w * t) - r0 - (r1 - r0) * t; };
 const egg = (x, y, z, c, r) => { const a = (x - c[0]) / r[0], b = (y - c[1]) / r[1], d = (z - c[2]) / r[2], k = Math.hypot(a, b, d), l = Math.hypot(a / r[0], b / r[1], d / r[2]); return l ? k * (k - 1) / l : -Math.min(...r); };
-const melt = (a, b, k = .03) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4; };
+const melt = (a, b, k = .03) => { k = Math.max(k, 1e-6); const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4; };
 const cutAt = (a, b, k = .02) => -melt(-a, -b, k);           // a without everything where b is above 0, with a rounded edge
 
 /* A person, 1.75 m tall, on y = 0, facing +z. pose: stand, walk, sit (on a seat .46 high), desk (sitting, hands on a table),
@@ -507,10 +524,10 @@ const personShape = (pose, cut = 'short') => { const b = bodyOf(pose, cut, .042)
 /* A phone, tablet or laptop with a real screen from img/, standing on y = 0 and facing +z. w is the width of the screen.
    The screen lights what is near it (light: 0 turns that off). crop as in screenshot(). .fade(k) switches the screen on. */
 function device(kind, name, { w = kind === 'laptop' ? 5 : 2, crop = null, body = '#2a2e34', light = 1, open = 14 } = {}) {
-  const phone = kind !== 'laptop', s = screenshot(name, { w, crop, shadow: 0, radius: kind === 'phone' ? .085 : .02 }), { h } = s.size, e = w * (kind === 'phone' ? .05 : .035), t = w * (kind === 'phone' ? .085 : .025);
+  const s = screenshot(name, { w, crop, shadow: 0, radius: kind === 'phone' ? .085 : .02 }), { h } = s.size, e = w * (kind === 'phone' ? .05 : .035), t = w * (kind === 'phone' ? .085 : .025);
   const metal = mat(body, { rough: .38, metal: .75 }), lid = group(mesh(slab(w + e * 2, h + e * 2, t, w * (kind === 'phone' ? .13 : .035), t * .3), metal), mesh(slab(w + e * 1.3, h + e * 1.3, t * .5, w * (kind === 'phone' ? .115 : .03), .002), mat('#08090b', { rough: .25 }), 0, 0, t * .27), s), out = group(lid);
   s.position.z = t * .53; lid.position.y = h / 2 + e;
-  if (!phone) {
+  if (kind === 'laptop') {
     const D = w * .7, H = w * .035, base = mesh(slab(w + e * 2, D, H, w * .03, H * .3).rotateX(-Math.PI / 2), metal, 0, H / 2, D / 2), keys = [];
     for (let r = 0; r < 5; r++) for (let c = 0; c < 13; c++) keys.push([(c - 6) * w * .069, H + .002 * w, D * (.14 + r * .1)]);
     const pivot = group(lid); lid.position.y = h / 2 + e; pivot.position.y = H * .8; pivot.rotation.x = -open * Math.PI / 180;
@@ -533,7 +550,7 @@ async function atlas(path, name) {
 }
 /* A flat brand ground for scenes that are about a screen or a number, not a place: two colours, a soft light, and a
    pattern of your own. pattern is GLSL that returns 0..1 from vec2 q (x is 0..aspect, y is 0..1) and uT. */
-function backdrop({ a = C.dark ?? '#10151d', b = C.brand ?? '#24344a', light = '#ffffff', at = [.8, .85], glow = .12, pattern = '0.', ink = '#ffffff', k = .1 } = {}) {
+function backdrop({ a = THEME.colors?.dark ?? '#10151d', b = THEME.colors?.brand ?? '#24344a', light = '#ffffff', at = [.8, .85], glow = .12, pattern = '0.', ink = '#ffffff', k = .1 } = {}) {
   const c = x => new THREE.Color(x);
   return pass(NOISE + 'uniform float uT, uA, uGlow, uK; uniform vec3 uX, uY, uL, uI; uniform vec2 uAt; varying vec2 vUv; float pat(vec2 q){ return ' + pattern + '; } ' +
     'void main(){ vec2 q = vec2(vUv.x*uA, vUv.y); float t = clamp((1. - vUv.y)*.6 + vUv.x*.5, 0., 1.); vec3 c = mix(uX, uY, t); c += uL*uGlow*exp(-length((vUv - uAt)*vec2(uA, 1.))*2.4); c = mix(c, uI, clamp(pat(q), 0., 1.)*uK); gl_FragColor = vec4(c, 1.); }',

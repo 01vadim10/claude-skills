@@ -48,8 +48,9 @@ body.idle{cursor:none}
 // If the talk cannot start at all, say why instead of loading for ever.
 const noLibrary = setTimeout(() => { document.querySelector('#load p').textContent = 'Still waiting for the 3D library (cdn.jsdelivr.net). Is this computer online, or does the network block that address?'; }, 10000);
 addEventListener('error', e => {
-  const p = document.querySelector('#load p'), lib = e.target.tagName === 'SCRIPT'; clearTimeout(noLibrary);
-  if (p && (lib || e.target === window)) p.textContent = lib ? 'The 3D library did not load (cdn.jsdelivr.net). Check the connection and reload.' : /WebGL/.test(e.message) ? 'This browser cannot draw 3D here (WebGL is off). Try another browser, or turn on hardware acceleration.' : 'This talk could not start: ' + e.message;
+  const p = document.querySelector('#load p'), lib = e.target.tagName === 'SCRIPT';
+  if (!lib && e.target !== window) return;      // a font list that does not come is no reason to stop
+  clearTimeout(noLibrary); if (p) p.textContent = lib ? 'The 3D library did not load (cdn.jsdelivr.net). Check the connection and reload.' : /WebGL/.test(e.message) ? 'This browser cannot draw 3D here (WebGL is off). Try another browser, or turn on hardware acceleration.' : 'This talk could not start: ' + e.message;
 }, true);
 </script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>

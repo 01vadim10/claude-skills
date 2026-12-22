@@ -9,7 +9,7 @@ scene({
     'Say where the number comes from, and what it does not tell us.',
   ],
   create(L) {
-    const w = world({ look: 'day', top: '#cfd8da', horizon: '#f1e8da', sun: '#ffe0b4', power: 4.4, dir: [-6, 3.2, 3.4], amb: .6, clouds: 0, glow: 0, area: 9, fog: [20, 80], soften: .12,
+    const w = world({ look: 'day', top: '#cfd8da', horizon: '#f1e8da', sun: '#ffe0b4', power: 4.4, dir: [-6, 1.7, 3.2], amb: .6, clouds: 0, glow: 0, area: 9, fog: [20, 80], soften: .12,
       shots: [{ start: { from: [-1.5, 1.2, 10], at: [0, 1.9, 0] }, from: [0, 1.5, 9.4], at: [0, 1.9, 0], shift: [.49, 0] }, { from: [-1, 1.7, 8.6], at: [0, 1.9, 0], shift: [.49, 0], blur: .35, focus: [0, 1.9, .2] }] });
     w.add(ground('#cbbfae', { tex: 'wood', scale: .7, rough: .6, y: -.6 }), mesh(new THREE.PlaneGeometry(160, 60), mat('#f3ece0', { tex: 'plaster', scale: .7 }), 0, 20, 0));
     for (let i = 0; i < 4; i++) w.add(mesh(new THREE.BoxGeometry(.5, 26, .1), mat('#000'), -20 + i * 3.4, 8, 9 + i * 1.6));        // a window frame off stage: only its shadow is in the picture

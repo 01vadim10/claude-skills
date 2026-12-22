@@ -32,5 +32,5 @@ const THEME = {
    v can be a function of the other facts: yearly: { v: F => F.monthly * 12, ... } */
 const FACTS = {
   lamps: { v: 24, means: 'how many lamps the example draws', src: 'made up for the example scene' },
-  lit: { v: F => F.lamps / 2, means: 'half of the lamps', src: 'computed' },
+  lit: { v: F => F.lamps / 2, means: 'how many of them are lit: half', src: 'computed' },
 };

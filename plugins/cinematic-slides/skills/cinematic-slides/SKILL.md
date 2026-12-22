@@ -131,7 +131,7 @@ You cannot judge a picture from its code. First drafts always have defects, so r
    - Next to a screenshot of the brand's own site, is this clearly the same company?
    - Would two neighbouring slides be mistaken for each other?
 3. Look at the scenes that matter most at full size (`shot`); a thumbnail hides rough edges. `check --only id,id` is quicker while you are
-   fixing something, `--motion` shows frames from inside a beat.
+   fixing something (it leaves `report.md` alone), `--motion` shows frames from inside a beat.
 4. Repeat until there are no `✗` and nothing on the sheets bothers you. Then run `play` once: it catches what only happens live.
 5. Read `check/report.md`: every number, what it means, its source, and the slides that use it. Then read the words and notes once
    straight through, as the audience.
@@ -161,7 +161,7 @@ A deck people already have gets the change they asked for, and nothing else move
 2. Change the value in `FACTS`, and with it its source. Then read everything else on the slides that show it, in `scenes/` and `shared.js`: a new
    price can make "half of what they charge" false, and a line like "prices checked in March" does not cover a price from today. Look at the
    pictures in `img/` as well; a screenshot can show the old price.
-3. `node <skill>/scripts/deck.mjs compare before.html <dir>` lists every number with its source, every sentence, note and picture that is different, says whether
+3. `node <skill>/scripts/deck.mjs compare before.html <dir>` lists every number with its source, every sentence, note, transition, timing and picture that is different, says whether
    anything still carries the old number (as digits, as a word, in short form), and lays before and after side by side. Each line should be
    something you meant. Then run `check`. For new words or numbers that is all the testing it needs;
    `play` takes as long as clicking through the talk, and is for new scenes.
@@ -170,7 +170,7 @@ A deck people already have gets the change they asked for, and nothing else move
    their app, their documents. People will compare. Leave those alone, and offer to update them.
 
 None of this needs a look into the scripts or `lib/`, or a newer engine: a deck keeps the one it was built with. For a restyle or for new scenes,
-`deck.mjs update <dir>` brings in the engine of this skill. Light and shadows shift a little, so `compare` and look at every slide afterwards.
+`deck.mjs update <dir>` brings in the engine of this skill and keeps the old one in `lib-old/`. Light and shadows shift a little, so `compare` and look at every slide afterwards.
 
 Decks made with version 1.0 of this skill are one hand-written `index.html` and cannot be unpacked. Edit small things in place; for a
 restyle, rebuild with this version and carry the words, notes and ids over.

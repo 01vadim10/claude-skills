@@ -17,7 +17,7 @@ const usd = (x, d = 0) => '$' + num(x, d);
 const $ = q => document.querySelector(q);
 const CHECK = /[?&]check\b/.test(location.search);  // scripts/deck.mjs check drives the clock itself
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
-const C = THEME.colors ?? {};
+const C = new Proxy(THEME.colors ?? {}, { get(own, name) { if (typeof name === 'string' && !(name in own) && name !== 'toJSON') fail(where, 'THEME.colors has no "' + name + '" (there are: ' + Object.keys(own).join(', ') + ')'); return own[name]; } });
 
 /* ---------- facts: every number lives once, in theme.js ---------- */
 const touched = new Set(); let deep = 0;                  // which facts a scene reads, so the notes can say where its numbers come from
@@ -95,7 +95,8 @@ R.debug.onShaderError = (gl, program, vs, fs) => {
   fail(where, 'shader link: ' + gl.getProgramInfoLog(program));
 };
 canvas.addEventListener('webglcontextlost', e => e.preventDefault());
-canvas.addEventListener('webglcontextrestored', () => location.reload());
+// The place in the talk and the watch go along in window.name: a page in a sandboxed frame has no address of its own to keep them in.
+canvas.addEventListener('webglcontextrestored', () => { if (scenes[cur]) window.name = 'deck#' + spot() + '@' + (began == null ? '' : Math.round((performance.now() - began) / 1000)) + '|' + window.name; location.reload(); });
 
 const target = ({ hdr = false, depth = false, samples = 0, w = 1, h = 1 } = {}) => new THREE.WebGLRenderTarget(w, h, {
   type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, depthBuffer: depth, samples });
@@ -171,8 +172,9 @@ function breakLines(it, size) {
   }
   return rows;
 }
+let faces = 0; document.fonts.addEventListener?.('loadingdone', () => { faces++; });      // a font that arrives late: measure and paint again
 function layout(it) {
-  const key = it.str + '|' + it.size + '|' + it.w + '|' + it.x;
+  const key = faces + '|' + it.str + '|' + it.size + '|' + it.w + '|' + it.x;
   if (it.lay?.key === key) return it.lay;
   // Room to the safe edge. A line that is too long shrinks instead of running off the screen; check reports it.
   const room = it.w ?? (it.on ? 760 : it.align === 'center' ? 2 * Math.min(it.x - 96, 1824 - it.x) : it.align === 'right' ? it.x - 96 : 1824 - it.x);
@@ -189,8 +191,8 @@ function layout(it) {
 function textLayer(def) {
   const items = [], cols = [], paints = [], ink = THEME.ink[def.ground ?? 'dark'];
   function add(role, str, o = {}, col) {
-    const t = THEME.type[role], was = !col && o.replace, it = { role, str: String(str), x: 120, y: 160, align: 'left', leading: 1.15, ...ROLES[role], ...t, ...(was ? { x: was.x, y: was.y, align: was.align, w: was.w } : {}),
-      color: role === 'source' ? ink.soft : ink.text, accent: ink.accent, in: [0, .5, 1.7], p: 0, q: 1, dx: 0, dy: 0, ...o };
+    const t = THEME.type[role], was = !col && o.replace, it = { role, str: String(str), x: 120, y: 160, align: 'left', leading: 1.15, ...ROLES[role], color: role === 'source' ? ink.soft : ink.text, accent: ink.accent, ...t, ...(was ? { x: was.x, y: was.y, align: was.align, w: was.w } : {}),
+      in: [0, .5, 1.7], p: 0, q: 1, dx: 0, dy: 0, ...o };
     it.em = { ...(role === 'title' || role === 'number' ? THEME.type.em : { weight: 600 }), ...o.em };
     it.haloColor ??= (def.ground === 'light' ? 'rgba(255,255,255,' : 'rgba(0,0,0,') + it.halo + ')';
     for (const k of ['in', 'out']) if (it[k]?.[0] >= def.beats.length) fail(def.id, '"' + it.str.slice(0, 30) + '" has ' + k + ': [' + it[k].join(', ') + '], ' + noBeat(def));
@@ -219,8 +221,9 @@ function textLayer(def) {
       it.q = it.out && it.out[0] < def.beats.length ? 1 - s.k(...it.out) : 1;
       const lay = layout(it);
       if (it.on) {                                        // pinned to a point in the world, kept inside the safe area
-        let pt; try { pt = typeof it.on === 'function' ? it.on(s) : it.on[0].proj(it.on[1], it.on[2], it.on[3]); } catch (e) { fail(def.id, e); it.on = null; it.X = it.x; it.Y = it.y; it.box = { x: it.x, y: it.y, w: lay.w, h: lay.h }; continue; }
-        it.pin = pt; it.gone = !!pt.back;
+        let pt; try { pt = typeof it.on === 'function' ? it.on(s) : it.on[0].proj(it.on[1], it.on[2], it.on[3]); if (!pt) throw new Error('on: gives no place for the label "' + it.str.slice(0, 30) + '", it has to return { x, y }'); }
+        catch (e) { fail(def.id, e); it.on = null; it.gone = true; it.X = it.x; it.Y = it.y; it.box = { x: it.x, y: it.y, w: lay.w, h: lay.h }; continue; }
+        it.pin = pt; it.gone = !!pt.back || !Number.isFinite(pt.x + pt.y);
         const off = it.align === 'center' ? lay.w / 2 : it.align === 'right' ? lay.w : 0;
         it.X = clamp(pt.x + it.dx, 96 + off, 1824 - lay.w + off);
         it.Y = clamp(pt.y + it.dy - lay.h / 2, 110, 990 - lay.h);
@@ -329,7 +332,7 @@ function textTexture(sc, s, ground) {
   if (c.width !== W) { c.width = W; c.height = Math.round(VH * textScale); slot.sig = ''; slot.tex.dispose(); }
   sc.L.place(s);
   const live = sc.L.paints.length ? clock : 0;
-  const sig = (ground ? 'ground' : '') + live + sc.L.items.map(it => it.p * it.q <= 0 || it.gone ? '' : [it.str, it.p.toFixed(3), it.q.toFixed(3), it.X.toFixed(1), it.Y.toFixed(1), it.color, it.pin?.x.toFixed(0)].join()).join('|');
+  const sig = (ground ? 'ground' : '') + faces + '/' + live + sc.L.items.map(it => it.p * it.q <= 0 || it.gone ? '' : [it.str, it.p.toFixed(3), it.q.toFixed(3), it.X.toFixed(1), it.Y.toFixed(1), it.color, it.pin?.x.toFixed(0)].join()).join('|');
   if (sig === slot.sig) return slot.tex;
   slot.sig = sig;
   g.setTransform(textScale, 0, 0, textScale, 0, 0);
@@ -411,27 +414,28 @@ let cur = 0, tr = null, clock = 0, dt = 0, began = null, auto = false;
 const mouse = { x: 0, y: 0 }, aimAt = { x: 0, y: 0 }, snaps = {};
 
 const noteSeconds = (def, b) => countWords((def.notes[b] ?? '').replace(/\([^)]*\)/g, '')) / 2.4;
-const beatSeconds = (def, b) => def.beats[b].hold != null ? (def.beats[b].dur ?? 3) + def.beats[b].hold : Math.max(def.beats[b].dur ?? 3, noteSeconds(def, b)) + 1;
+const beatSeconds = (def, b) => Math.max(def.beats[b].dur ?? 3, noteSeconds(def, b)) + 1;
 
 const noBeat = def => 'but the last beat is ' + (def.beats.length - 1) + ' (beats count from 0)';
 /* What a scene sees. Everything on stage should be a function of this, so stepping back shows the finished slide. */
-const stateOf = (sc, extra) => ({
+const stateOf = sc => ({
   beat: sc.beat, bt: sc.clocks[sc.beat], t: clock * (calm || .25), dt, mouse, enter: 1, exit: 0,
   at: b => b > sc.beat ? 0 : sc.clocks[b],
   k: (b, t0 = 0, t1 = 1, e = ease.io) => b >= sc.def.beats.length ? (fail(sc.def.id, 's.k asks for beat ' + b + ', ' + noBeat(sc.def)), 0) : b > sc.beat ? 0 : e(clamp((sc.clocks[b] - t0) / Math.max(1e-4, t1 - t0))),
   dur: b => sc.def.beats[b]?.dur ?? 3,
-  ...extra,
+  ...sc.extra,                                            // enter or exit, while the slide comes or goes
 });
-const settle = (sc, beat) => { sc.beat = beat; sc.clocks = sc.def.beats.map((_, b) => b <= beat ? 1e4 : 0); };
-const restart = sc => { sc.beat = 0; sc.clocks = sc.def.beats.map(() => 0); };
+const settle = (sc, beat) => { sc.beat = beat; sc.extra = null; sc.clocks = sc.def.beats.map((_, b) => b <= beat ? 1e4 : 0); };
+const restart = sc => { sc.beat = 0; sc.extra = null; sc.clocks = sc.def.beats.map(() => 0); };
 function kill(sc, e) { fail(sc.def.id, e); sc.dead = true; }
 /* Everything a scene brings along runs through here: when it throws, that slide falls back to its words and the talk goes on. */
 function safely(sc, fn) { if (sc.dead) return; where = sc.def.id; try { return fn(sc.inst); } catch (e) { kill(sc, e); } }
 
-function advance(sc, seconds, extra) {
+function advance(sc, seconds, extra = null) {
+  sc.extra = extra;
   // Beats already left behind finish at triple speed, so clicking early never makes the picture jump.
   sc.clocks = sc.clocks.map((c, b) => b > sc.beat ? 0 : c + seconds * (b < sc.beat ? 3 : 1));
-  safely(sc, inst => { const s = stateOf(sc, extra); inst.world?.update(s); inst.update?.(s); });
+  safely(sc, inst => { const s = stateOf(sc); inst.world?.update(s); inst.update?.(s); });
 }
 function draw(sc, out, { text = true, pinned = false } = {}) {
   const s = stateOf(sc), post = { ...POST, ...sc.def.post }, u = finish.u;
@@ -472,7 +476,8 @@ function snap(sc) {
 
 /* ---------- moving through the talk ---------- */
 const lastBeat = sc => sc.def.beats.length - 1;
-function hash() { const sc = scenes[cur]; try { history.replaceState(null, '', '#' + sc.def.id + (sc.beat ? '--' + (sc.beat + 1) : '')); } catch {} }
+const spot = () => scenes[cur].def.id + (scenes[cur].beat ? '--' + (scenes[cur].beat + 1) : '');
+function hash() { try { history.replaceState(null, '', '#' + spot()); } catch {} }
 function endTr() {
   if (!tr) return;
   const from = !tr.frozen && scenes[tr.from]; tr = null;
@@ -484,7 +489,7 @@ function go(i, { beat = 0, settled = false } = {}) {
   if (i === cur) { if (beat !== scenes[cur].beat) { endTr(); freeze(); settle(scenes[cur], beat); hash(); ui(); } return; }
   endTr();
   const sc = scenes[i], kind = !calm || settled || !T[sc.def.enterWith] || broken.has(sc.def.enterWith) ? 'fade' : sc.def.enterWith;
-  settled ? settle(sc, beat) : restart(sc);
+  settled ? settle(sc, beat) : restart(sc); sc.extra = { enter: 0 };
   safely(sc, inst => inst.enter?.(stateOf(sc)));
   tr = { from: cur, kind, t: 0, dur: !calm ? .4 : settled ? .5 : T[kind].dur };
   cur = i;
@@ -528,15 +533,21 @@ function render(out = null) {
   where = tr.kind; transitionPass(tr.kind).render(out);
 }
 
-let last = 0, quality = 1, gaps = [], trial = null, slowAt = .026;
+let last = 0, quality = 1, level = 0, gaps = [], trial = null, slowAt = .026, pacedAt = 0, calmFor = 0, patience = 8;
 /* A slow laptop gets fewer pixels, not fewer frames. When two steps down do not shorten the frames, the display is what is
-   slow (a projector at 30 Hz), and the pixels come back. */
+   slow (a projector at 30 Hz), and the pixels come back. They also come back, one step at a time, when the frames have been
+   smooth for a while, so a hiccup does not blur the rest of the talk. After a try that fails, the next one waits twice as long. */
 function pace(gap) {
   if (tr || gap <= 0 || gap > .25 || gaps.push(gap) < 45) return;
-  const g = gaps.sort((a, b) => a - b)[22]; gaps = [];
-  if (trial && (trial.at !== cur || g < trial.g * .85)) trial = null;
-  if (trial?.n === 2) { quality = trial.quality; slowAt = clamp(g * 1.25, .026, .045); trial = null; return resize(); }
-  if (g > slowAt && quality > .55) { trial = { at: cur, g: trial?.g ?? g, n: (trial?.n ?? 0) + 1, quality: trial?.quality ?? quality }; quality *= .82; resize(); }
+  const g = gaps.sort((a, b) => a - b)[22], use = n => { level = n; quality = .82 ** n; resize(); }; gaps = [];
+  if (pacedAt !== cur) { pacedAt = cur; trial = null; calmFor = 0; patience = Math.max(8, patience / 2); }
+  if (g * 1.5 < slowAt) slowAt = Math.max(.026, g * 1.25);      // the slow display has gone
+  if (g <= slowAt) { if (trial?.up) patience = 8; trial = null; if (level && ++calmFor >= patience) { calmFor = 0; trial = { up: true }; use(level - 1); } return; }
+  calmFor = 0;
+  if (trial?.up) { trial = null; patience *= 2; return use(level + 1); }
+  if (trial && g < trial.g * .85) trial = null;
+  if (trial && (trial.n === 2 || level === 4)) { const { from } = trial; trial = null; slowAt = g * 1.25; return use(from); }
+  if (level < 4) { trial = { g: trial?.g ?? g, n: (trial?.n ?? 0) + 1, from: trial?.from ?? level }; use(level + 1); }
 }
 function loop(now) {
   requestAnimationFrame(loop);
@@ -621,7 +632,7 @@ function cue(from = 110, to = 46, seconds = .4, level = .2) {
 function onKey(e) {
   if (!scenes[cur]?.inst || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.repeat && !open('grid')) return e.preventDefault();      // a key held down moves one step
-  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  const k = e.key.length > 1 ? e.key : (/[^\x00-\x7f]/.test(e.key) && /^Key(\w)/.exec(e.code)?.[1] || e.key).toLowerCase();      // N is the same key on a Greek or Russian keyboard
   if (open('grid')) {
     const all = [...document.querySelectorAll('#grid button')], at = all.indexOf(document.activeElement);
     const cols = all.filter(b => b.offsetTop === all[0].offsetTop).length, step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[k];
@@ -682,8 +693,9 @@ const breathe = () => new Promise(r => { const c = new MessageChannel(); c.port1
 const within = (promise, seconds, what) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error(what + ' took longer than ' + seconds + ' s')), seconds * 1000))]);
 /* A driver builds a shader in two steps: when it gets it, and when something is first drawn with it. Handed over all at once it
    works on several at a time, which more than halves the first start on a computer. */
+let compiling = false;
 async function compile(kinds, progress) {
-  const real = R.render, t0 = performance.now(); R.render = (sc, cam) => { R.compile(sc, cam); };
+  const real = R.render, t0 = performance.now(); R.render = (sc, cam) => { R.compile(sc, cam); }; compiling = true;
   try {
     for (const sc of scenes) {
       sc.fresh = new Set([lastBeat(sc)]);                    // the beats that need shaders of their own, such as one where a light is off
@@ -691,7 +703,7 @@ async function compile(kinds, progress) {
       restart(sc);
     }
     for (const k of kinds) transitionPass(k).render(null);
-  } finally { R.render = real; }
+  } finally { R.render = real; compiling = false; }
   for (let n = 0; n < R.info.programs.length && performance.now() - t0 < 60e3; await new Promise(r => setTimeout(r, 30))) { n = R.info.programs.filter(p => p.isReady()).length; progress(n / R.info.programs.length); }
 }
 /* The second step: everything in the scene once, seen or not, so that nothing stutters when it appears. Lights stay as they
@@ -731,6 +743,7 @@ async function boot() {
       at((i + 1) / SCENES.length * .2);
       await breathe();
     }
+    if (CHECK) console.debug('[deck] building the pictures');
     resize();
     const kinds = new Set(['fade', ...SCENES.map(d => d.enterWith).filter(k => T[k])]);
     await compile(kinds, k => at(.2 + k * .3));
@@ -744,7 +757,8 @@ async function boot() {
     }
     for (const k of kinds) { where = k; transitionPass(k).render(null); }
     for (const sc of scenes) if (sc.def.recap) { settle(sc, lastBeat(sc)); advance(sc, 1 / 60); snap(sc); restart(sc); }
-    const [id, beat] = location.hash.slice(1).split('--'), i = scenes.findIndex(s => s.def.id === id);
+    const kept = /^deck#(.+?)@(\d*)\|(.*)$/s.exec(window.name), [id, beat] = (kept?.[1] ?? location.hash.slice(1)).split('--'), i = scenes.findIndex(s => s.def.id === id);
+    if (kept) { window.name = kept[3]; if (kept[2]) began = performance.now() - kept[2] * 1000; }
     cur = Math.max(0, i);
     if (i >= 0 && beat) settle(scenes[cur], clamp(beat - 1, 0, lastBeat(scenes[cur])));
     safely(scenes[cur], inst => inst.enter?.(stateOf(scenes[cur])));

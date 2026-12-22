@@ -27,8 +27,8 @@ scene({
 
     const t = L.column({ x: 120, y: 150, w: 860 });
     t.title('Every lamp\nis a *question.*', { in: [0, .8, 2.4] });
-    t.body('Half of them have an answer.', { in: [1, .4, 1.4] });
-    L.label('the first one we answered', { on: [w, 1.2, 3.1, 0], dx: 40, dy: -150, leader: true, in: [1, 1.8, 2.6] });
+    t.body(F.lit + ' of them have an answer.', { in: [1, .4, 1.4] });
+    L.label('one we answered', { on: [w, 1.2, 3.1, 0], dx: 40, dy: -150, leader: true, in: [1, 1.8, 2.6] });
 
     // Everything on stage is a function of s, so stepping back shows the finished slide.
     return { world: w, update(s) {

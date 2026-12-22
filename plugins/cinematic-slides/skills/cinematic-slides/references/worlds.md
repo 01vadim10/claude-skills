@@ -34,7 +34,7 @@ model in good light. Go through this list for every scene:
 
 1. **Put it somewhere.** The thing stands in a place with a surface, not on a blank grid: a desk, a wet floor, a workbench, a shelf, a
    field. Anything larger than a hand gets a `tex`.
-2. **One light, with a time of day.** Low `dir` (y well under x and z), so shadows are long and faces have a dark side. Let something
+2. **One light, with a time of day.** Low `dir` (y well under x and z), so shadows are long and faces have a dark side. Only a table top seen from above wants it higher, about 30 degrees, or the light slides past it. Let something
    off stage throw a shadow into the picture: a window frame, leaves, a fence. At night the light has a visible reason: a `lamp`, a
    `device` screen, a window. Every picture has something near black and something near white in it.
 3. **Touching the ground.** `water` and `polish(floor)` show what stands on them; dry floors need the shadow or `contact()`.
@@ -66,6 +66,8 @@ the rest.
 - Phones are tall and some screens are very wide. Floors and walls go on far past the frame (60 m and more), or their ends show.
 
 ## Recipes
+
+Their numbers come from `FACTS` like all others (`F.hours`, `F.people`, `F.watered`, `F.toolA` ...). Put in your own.
 
 ### A place at first light
 An opening. The place belongs to the subject: here the lane ropes say what the talk is about before the words do.
@@ -118,8 +120,8 @@ scene({ id: 'night', title: 'Still not done', ground: 'dark', enterWith: 'push-i
 ### Paper under a window
 For hours, forms and manual work. Each sheet has its own start time in `s`, so stepping back shows the full pile at once.
 ```js
-scene({ id: 'paper', title: 'Six hours by hand', ground: 'dark', enterWith: 'whip', beats: [{ dur: 4.5 }], post: { tone: 'aces', exposure: 1.15, bloom: .25, vignette: .35, shade: { x: 400, y: 260, rx: 900, ry: 420, k: .5 } },
-  notes: ['Every sheet here is one evening of somebody retyping what another sheet already said.'],
+scene({ id: 'paper', title: F.hours + ' hours by hand', ground: 'dark', enterWith: 'whip', beats: [{ dur: 4.5 }], post: { tone: 'aces', exposure: 1.15, bloom: .25, vignette: .35, shade: { x: 400, y: 260, rx: 900, ry: 420, k: .5 } },
+  notes: [F.hours + ' hours, every time. Each sheet here is somebody retyping what another sheet already said.'],
   create(L) {
     const w = world({ look: 'dusk', top: '#2a2521', horizon: '#3a3029', sun: '#ffce94', power: 6.5, dir: [-6, 4.6, -3.5], amb: .5, glow: 0, disc: 0, clouds: 0, area: 7, fog: [14, 40], soften: .1,
       shots: [{ start: { from: [1.4, 4.4, 7.4], at: [.4, 0, 0], blur: .5 }, from: [.6, 2.5, 5.2], at: [.6, .1, .3], shift: [.26, -.2], blur: .9 }] }), r = rng(8);
@@ -130,7 +132,7 @@ scene({ id: 'paper', title: 'Six hours by hand', ground: 'dark', enterWith: 'whi
     const S = Array.from({ length: 13 }, () => [(r() - .5) * 4 + .8, (r() - .5) * 2.2, (r() - .5) * 1.2]);
     const sheets = S.map(() => { const f = face.clone(), p = group(mesh(slab(1.5, 2.05, .01, .01, .003), mat('#f1e9d9', { rough: .9 })), f); f.position.z = .007; f.receiveShadow = true; f.renderOrder = 0; p.rotation.x = -Math.PI / 2; return w.add(group(p)); });
     const pencil = w.add(group(mesh(new THREE.CylinderGeometry(.05, .05, 1.7, 6).rotateZ(Math.PI / 2), mat('#e0a82e', { rough: .4 })), mesh(new THREE.ConeGeometry(.05, .22, 6).rotateZ(-Math.PI / 2), mat('#d9b98c'), .96))); pencil.position.set(1.2, .27, 1.5); pencil.rotation.y = .5;
-    w.add(dust(120, [8, 3, 6], '#ffdfb0')); L.title('Six hours,\n*by hand.*', { y: 130, in: [0, .8, 2.2] });
+    w.add(dust(120, [8, 3, 6], '#ffdfb0')); L.title(F.hours + ' hours,\n*by hand.*', { y: 130, in: [0, .8, 2.2] });
     return { world: w, update(s) { sheets.forEach((o, i) => { const k = s.k(0, i * .1, .9 + i * .1, ease.out), [x, z, a] = S[i]; o.position.set(x, .012 + i * .016 + (1 - k) * 4, z); o.rotation.y = a + (1 - k) * 1.5; }); } };
   } });
 ```
@@ -155,7 +157,7 @@ scene({ id: 'people', title: 'On the deck', ground: 'dark', enterWith: 'wash', b
 Heights and labels both come from `FACTS` (here `toolA`, `toolB`, `ours`), so the picture can't disagree with the words.
 ```js
 scene({ id: 'bars', title: 'What it costs', ground: 'light', enterWith: 'wipe', beats: [{ dur: 2.6 }, { dur: 2 }], post: { bloom: .1, vignette: .2 },
-  notes: ['Here is what the other two cost each month, side by side.', 'And here is ours. Same job, and the first month costs nothing.'],
+  notes: ['Here is what the other two cost each month, side by side.', 'And here is ours. Same job.'],
   create(L) {
     const w = world({ look: 'day', top: '#c9d3d6', horizon: '#efe6d8', sun: '#ffdcae', power: 4.2, dir: [-6, 3.4, 4.5], amb: .55, clouds: 0, glow: 0, area: 10, fog: [16, 60], soften: .1, shots: [{ start: { from: [-3, 1.6, 13], at: [0, 1.7, 0] }, from: [0, 1.9, 12.5], at: [0, 1.9, 0], shift: [.36, -.2] }] });
     polish(w, w.add(ground('#d8cdbb', { tex: 'stone', scale: .5, rough: .5 })), { k: .35 });
@@ -163,7 +165,7 @@ scene({ id: 'bars', title: 'What it costs', ground: 'light', enterWith: 'wipe', 
     const P = [F.toolA, F.toolB, F.ours], H = P.map(p => p / Math.max(...P) * 3.6), X = i => (i - 1) * 2.3;
     const bars = H.map((h, i) => w.add(mesh(slab(1.4, h + 1, 1.4, .06, .04), i === 2 ? mat('#1f7a8c', { rough: .35 }) : mat('#a39a8c', { tex: 'stone', scale: .9, rough: .8 }), X(i))));         // 1 taller than it looks: the rest waits under the floor
     ['Tool A', 'Tool B', 'Ours'].forEach((n, i) => L.label(n + '\n*' + usd(P[i]) + '*', { on: [w, X(i), H[i], .7], dy: -66, align: 'center', in: i === 2 ? [1, .8, 1.4] : [0, 1.4 + i * .3, 2 + i * .3] }));
-    L.title('The *short* one\nis ours.', { y: 130, in: [1, .5, 1.6] });
+    L.title('The *short* one\nis ours.', { y: 130, in: [1, .5, 1.6] }); L.source('List price for one month, from their own websites', { y: 930, in: [0, 2, 2.6] });
     return { world: w, update(s) { bars.forEach((b, i) => { const k = i === 2 ? s.k(1, 0, 1.2, ease.back) : s.k(0, .2 + i * .3, 1.5 + i * .3, ease.out); b.position.y = H[i] * k - (H[i] + 1) / 2 - .01; }); } };
   } });
 ```
@@ -192,11 +194,11 @@ scene({ id: 'map', title: 'Two states first', ground: 'dark', enterWith: 'push-i
 `sampleDrawing` spreads points over whatever you paint: `g.fillText`, or `g.drawImage(pic('logo.svg'), ...)` for a logo.
 ```js
 scene({ id: 'swarm', title: 'It comes together', ground: 'dark', enterWith: 'daybreak', post: { tone: 'aces', bloom: .6, vignette: .3 }, beats: [{ dur: 2 }, { dur: 4 }],
-  notes: ['Six thousand people, each doing this alone. From up here it looks like noise.', 'And this is what it looks like when they do it together.'],
+  notes: [num(F.people) + ' people, each doing this alone. From up here it looks like noise.', 'And this is what it looks like when they do it together.'],
   create(L) {
     const w = world({ look: 'night', horizon: '#2a4560', clouds: .5, fog: [16, 120], shots: [{ from: [0, 1.6, 14], at: [0, 1.6, 0] }, { from: [0, 1, 12], at: [0, 1.15, 0], shift: [0, -.05] }] }), r = rng(3);
-    const to = sampleDrawing((g, W, H) => { g.font = '700 ' + H * .8 + 'px Geist'; g.fillText('open', W / 2, H / 2); }, 6000, 9, 2.4);
-    const p = w.add(points(6000, (q, i) => { q.x = (r() - .5) * 26; q.y = .1 + r() * 9; q.z = (r() - .5) * 14; q.size = .05 + r() * .05; q.color = r() < .15 ? '#ffc94d' : '#8fd8ff'; q.to = [to[i][0], to[i][1] + 1.9, 0]; }, { power: 1.2 })); p.wobble = .12;
+    const to = sampleDrawing((g, W, H) => { g.font = '700 ' + H * .8 + 'px Geist'; g.fillText('open', W / 2, H / 2); }, F.people, 9, 2.4);
+    const p = w.add(points(F.people, (q, i) => { q.x = (r() - .5) * 26; q.y = .1 + r() * 9; q.z = (r() - .5) * 14; q.size = .05 + r() * .05; q.color = r() < .15 ? '#ffc94d' : '#8fd8ff'; q.to = [to[i][0], to[i][1] + 1.9, 0]; }, { power: 1.2 })); p.wobble = .12;
     w.add(water(w, { color: '#06121d', ripple: .6 }), mist({ color: '#5f86a8', at: [0, .5, -16], box: [60, 1, 14], size: 14, k: .22 }));       // it stands somewhere, and the water doubles it
     L.label('one dot, one person', { x: 960, y: 900, align: 'center', in: [0, .6, 1.4], out: [1, 0, .4] });
     L.title('Together it *reads.*', { x: 960, y: 120, align: 'center', in: [1, 2.6, 3.8] });
@@ -225,7 +227,7 @@ Twenty thousand blades in one draw call; the wind is in the vertex shader. `poin
 advancing. The dragged value goes back to its script on `enter`.
 ```js
 scene({ id: 'field', title: 'Drag the line', ground: 'light', enterWith: 'wash', post: { bloom: .1 }, beats: [{ dur: 3 }, { dur: 3 }],
-  notes: ['This is the field as it was last year.', 'And this is the half that was watered. (If someone asks about the edge, drag the line left or right.)'],
+  notes: ['This is the field as it was last year.', 'And this is the part that was watered. (If someone asks about the edge, drag the line left or right.)'],
   create(L) {
     const w = world({ look: 'day', top: '#8db4cf', horizon: '#f6e8cf', sun: '#ffdca0', dir: [-5, 2.2, -6], power: 4.4, glow: .9, area: 20, fog: [14, 90], shots: [{ from: [0, 1.7, 11], at: [0, 1.7, 0], shift: [0, -.2] }, { from: [0, 2.6, 12], at: [0, 1.5, 0], shift: [0, -.2] }] });
     const hill = (x, z) => fbm2(x * .06 + 9, z * .06 + 4) * 3 - 1.6, r = rng(4), uW = { value: 0 }, m = mat('#ffffff', { rough: .9, side: THREE.DoubleSide }), c = new THREE.Color(), dry = new THREE.Color('#c8a94a'), wet = new THREE.Color('#5f8a3a');
@@ -237,10 +239,10 @@ scene({ id: 'field', title: 'Drag the line', ground: 'light', enterWith: 'wash',
     const grass = instances(blade, m, Q.length, (o, i) => { const q = Q[i]; o.position.set(q[0], hill(q[0], q[1]), q[1]); o.rotation.y = q[3]; o.scale.set(1, q[2], 1); return dry; }); grass.castShadow = false;
     w.add(ground('#5d6b2f', { height: hill, span: 120 }), grass);
     let edge = 12, held = false, own = null, painted = null; const px = () => w.proj(edge, 1, 0).x;
-    L.title('Half of it\ngot *water.*', { x: 960, y: 120, align: 'center', in: [1, .8, 2] });
+    L.title(Math.round(F.watered * 100) + '% of it\ngot *water.*', { x: 960, y: 120, align: 'center', in: [1, .8, 2] });
     return { world: w, enter() { own = null; },
       pointer(type, x) { if (type === 'down' && Math.abs(x - px()) < 90) { held = true; own = edge; return true; } if (type === 'up') held = false; if (held) own = clamp((x - 960) / 95, -8, 8); },
-      update(s) { uW.value = s.t; if (s.beat < 1) own = null; edge = own ?? mix(12, 0, s.k(1, 0, 2.6)); if (edge !== painted) { painted = edge; Q.forEach((q, i) => grass.setColorAt(i, c.copy(q[0] < edge ? dry : wet).multiplyScalar(q[4]))); grass.instanceColor.needsUpdate = true; } } };
+      update(s) { uW.value = s.t; if (s.beat < 1) own = null; edge = own ?? mix(12, 9.5 - 19 * F.watered, s.k(1, 0, 2.6)); if (edge !== painted) { painted = edge; Q.forEach((q, i) => grass.setColorAt(i, c.copy(q[0] < edge ? dry : wet).multiplyScalar(q[4]))); grass.instanceColor.needsUpdate = true; } } };
   } });
 ```
 
@@ -258,7 +260,7 @@ scene({ id: 'photo', title: 'The real place', ground: 'dark', enterWith: 'fade',
 ```
 
 ### You are here
-`card(id)` is a live thumbnail of another slide. Needs `recap: true`.
+`card(id)` is a small picture of another slide, finished. Needs `recap: true`.
 ```js
 scene({ id: 'recap', title: 'You are here', recap: true, ground: 'dark', enterWith: 'portal-in', beats: [{ dur: 5 }], post: { tone: 'aces', bloom: .2, vignette: .3 },
   notes: ['We started far back there. You are here now, and the next step is yours.'],
