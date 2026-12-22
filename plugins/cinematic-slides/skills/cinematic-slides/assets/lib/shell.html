@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{title}}</title>
+<meta name="claude:search" content="{{about}}">
+<template id="fonts">
+{{fonts}}
+</template>
+<script>
+// Fonts are added by script. Written into the page, their list would hold up everything on a network that swallows fonts.googleapis.com.
+const fonts = document.querySelector('#fonts').content, fontList = Promise.race([new Promise(ok => setTimeout(ok, 8000)), Promise.all([...fonts.querySelectorAll('[rel=stylesheet]')].map(l => new Promise(ok => { l.onload = l.onerror = ok; })))]);
+document.head.append(fonts);
+</script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:{{ui.bg}};color:{{ui.text}};font:16px/1.5 {{ui.font}},system-ui,sans-serif}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none}
+body.idle{cursor:none}
+.panel{position:fixed;background:color-mix(in srgb,{{ui.bg}} 95%,transparent);padding:18px 24px;display:none}
+.panel.on{display:grid}
+#notes{left:0;right:0;bottom:0;grid-template-columns:minmax(0,1fr) auto;gap:8px 32px;max-height:45vh;overflow:auto}
+#notes p{margin:0;max-width:70ch;font-size:19px;white-space:pre-line}
+#notes .meta{color:{{ui.soft}};font-variant-numeric:tabular-nums;white-space:nowrap}
+#notes small{grid-column:1/-1;max-width:110ch;color:{{ui.soft}};font-size:15px;white-space:pre-line}#notes small:empty{display:none}
+#grid{inset:0;overflow:auto;padding:40px;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:24px;align-content:start}
+#grid button{all:unset;cursor:pointer;display:grid;gap:8px;color:{{ui.soft}}}
+#grid img{display:block;width:100%;aspect-ratio:16/9;outline:3px solid transparent;outline-offset:3px}
+#grid button[aria-current=true] img{outline-color:{{ui.soft}}}
+#grid button:focus-visible img{outline-color:{{ui.accent}}}
+#help{right:24px;top:24px;grid-template-columns:auto auto;gap:4px 20px}
+#help span{color:{{ui.soft}}}
+#hint{position:fixed;left:50%;bottom:28px;translate:-50% 0;margin:0;padding:10px 20px;max-width:calc(100vw - 48px);background:color-mix(in srgb,{{ui.bg}} 88%,transparent);opacity:0;pointer-events:none;transition:opacity .6s}
+#hint.on{opacity:1}.idle #hint.quiet,#hint.gone{opacity:0}
+:fullscreen #hint{display:none}@media (display-mode:fullscreen){#hint{display:none}}
+#load{position:fixed;inset:0;display:grid;place-content:center;gap:14px;background:{{ui.bg}}}
+#load p{margin:0;text-align:center;max-width:60ch}#load div{justify-self:center;width:min(320px,70vw);height:4px;background:color-mix(in srgb,{{ui.text}} 20%,transparent)}#load i{display:block;height:100%;width:0;background:{{ui.accent}}}
+#transcript{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#transcript.on{position:fixed;inset:0;width:auto;height:auto;clip-path:none;overflow:auto;padding:40px max(24px,calc(50vw - 34em));background:{{ui.bg}}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<canvas id="stage" tabindex="0" aria-label="Presentation. The text of every slide follows."></canvas>
+<div id="transcript"></div>
+<p id="hint">Click or press → to move on. N shows the notes, ? every key.</p>
+<div id="notes" class="panel" aria-live="polite"><p></p><span class="meta"></span><small></small></div>
+<div id="grid" class="panel"></div>
+<div id="help" class="panel"><b>→ space click</b><span>next</span><b>←</b><span>back</span><b>N</b><span>notes and timer</span><b>G</b><span>all slides</span><b>P</b><span>play by itself</span><b>F</b><span>full screen</span><b>M</b><span>sound</span><b>Home End</b><span>first, last</span></div>
+<div id="load"><p>Loading the talk…</p><div><i></i></div></div>
+<script>
+// If the talk cannot start at all, say why instead of loading for ever.
+const noLibrary = setTimeout(() => { document.querySelector('#load p').textContent = 'Still waiting for the 3D library (cdn.jsdelivr.net). Is this computer online, or does the network block that address?'; }, 10000);
+addEventListener('error', e => {
+  const p = document.querySelector('#load p'), lib = e.target.tagName === 'SCRIPT'; clearTimeout(noLibrary);
+  if (p && (lib || e.target === window)) p.textContent = lib ? 'The 3D library did not load (cdn.jsdelivr.net). Check the connection and reload.' : /WebGL/.test(e.message) ? 'This browser cannot draw 3D here (WebGL is off). Try another browser, or turn on hardware acceleration.' : 'This talk could not start: ' + e.message;
+}, true);
+</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+clearTimeout(noLibrary); document.querySelector('#load p').textContent = 'Loading the talk…';
+await fontList;
+{{code}}
+boot();
+</script></body></html>
