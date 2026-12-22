@@ -26,6 +26,9 @@ const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
 const shown = p => { const r = path.relative(process.cwd(), path.resolve(p)) || '.'; return r.startsWith('..') ? path.resolve(p) : r; };      // the shorter way to write a path
 const die = m => { console.error('✗ ' + m); process.exit(1); };
 const read = f => fs.readFileSync(f, 'utf8');
+/* A deck can come from somebody else, so nothing in it, no path, link or name, may lead to a file outside its folder. */
+const inside = (dir, f) => { const p = path.join(dir, f), to = fs.existsSync(p) ? path.relative(fs.realpathSync(dir), fs.realpathSync(p)) : path.relative(dir, p); return /^\.\.([\\/]|$)/.test(to) || path.isAbsolute(to) ? die(f + ' leads out of the deck folder: put the file itself there') : p; };
+const put = (f, data) => { fs.rmSync(f, { force: true }); fs.writeFileSync(f, data); };      // a link in the way is replaced, not followed
 const VERSION = /globalThis\.deck = \{ v: '([\d.]+)'/.exec(read(path.join(ASSETS, 'lib/engine.js')))[1];      // audit.js has to work with every engine that has the same first number
 const dataUri = f => 'data:' + (MIME[path.extname(f).toLowerCase()] ?? die('Unknown file type: ' + f)) + ';base64,' + fs.readFileSync(f).toString('base64');
 const copy = (from, to) => { fs.mkdirSync(to, { recursive: true }); for (const f of fs.readdirSync(from, { withFileTypes: true })) { const a = path.join(from, f.name), b = path.join(to, f.name); f.isDirectory() ? copy(a, b) : fs.writeFileSync(b, fs.readFileSync(a)); } };      // not cpSync: an installed skill can be read-only, its copies must not be
@@ -118,7 +121,7 @@ const filesOf = html => [...html.replace(/<\\\/script/gi, '</script').replace(/<
 const tooBig = mb => 'the page is ' + mb.toFixed(1) + ' MB and an artifact can have 16: make the pictures smaller (1600 px wide WebP or JPEG)';
 /* Gives the page back, and writes it to dist/ unless write is false. */
 function build(dir, write = true) {
-  const at = f => path.join(dir, f), font = f => path.relative(path.resolve(dir), path.resolve(dir, f)).match(/^(\.\.|\/|\w:)/) ? die('theme.js: ' + f + ' is outside the deck folder') : at(f);
+  const at = f => inside(dir, f);
   if (!fs.existsSync(at('theme.js'))) die('No theme.js in ' + dir + ' (start with: deck.mjs new <dir>)');
   const lib = f => read(fs.existsSync(at('lib/' + f)) ? at('lib/' + f) : path.join(ASSETS, 'lib', f));
   const sceneFiles = fs.readdirSync(at('scenes')).filter(f => f.endsWith('.js')).sort().map(f => 'scenes/' + f);
@@ -147,7 +150,7 @@ function build(dir, write = true) {
     ...LIB.map(f => part('lib/' + f, lib(f))),
     '{\n' + (src['shared.js'] ? part('shared.js', src['shared.js']) + 'touched.clear();\n' : '') + sceneFiles.map(f => '{\n' + part(f, src[f]) + '}\n').join('') + '}\n',      // a helper may have the name of something in lib/
   ].join('\n').replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');              // either would end the script early
-  const faces = (theme.fontFiles ?? []).map(f => '/*@font ' + f.file + '*/@font-face{font-family:"' + f.family + '";font-weight:' + (f.weight ?? 400) + ';font-style:' + (f.style ?? 'normal') + ';font-display:block;src:url(' + dataUri(font(f.file)) + ')}').join('\n');
+  const faces = (theme.fontFiles ?? []).map(f => '/*@font ' + f.file + '*/@font-face{font-family:"' + f.family + '";font-weight:' + (f.weight ?? 400) + ';font-style:' + (f.style ?? 'normal') + ';font-display:block;src:url(' + dataUri(at(f.file)) + ')}').join('\n');
   const fonts = (theme.fonts?.length ? '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n<link rel="stylesheet" href="https://fonts.googleapis.com/css2?' + theme.fonts.map(f => 'family=' + f.replace(/ /g, '+')).join('&amp;') + '&amp;display=block">' : '') + (faces ? '\n<style>\n' + faces + '\n</style>' : '');
   const ui = { bg: '#0f1115', text: '#f2f4f8', soft: '#a4abb8', accent: '#7fb2ff', font: 'system-ui', ...theme.ui };
   const fill = { title: esc(theme.title), about: esc(theme.about), fonts, code, ...Object.fromEntries(Object.entries(ui).map(([k, v]) => ['ui.' + k, k === 'font' && v !== 'system-ui' ? "'" + v + "'" : v])) };
@@ -155,7 +158,7 @@ function build(dir, write = true) {
   if (!write) return html;
   const out = at('dist/index.html');
   fs.mkdirSync(at('dist'), { recursive: true });
-  fs.writeFileSync(out, html);
+  put(out, html);
   const mb = Buffer.byteLength(html) / 1048576;
   if (mb > 15) notes.push(tooBig(mb));
   if ((theme.about ?? '').length > 600) notes.push('THEME.about is over 600 characters');
@@ -224,7 +227,7 @@ async function browser() {
 /* ---------- a page on stage: served under the artifact rules, opened, and listened to ---------- */
 async function stage(input, o, name, query = '') {
   const isPage = input.endsWith('.html'); if (isPage && !/^\/\/@file /m.test(read(input))) throw new Error(input + ' was not built by deck.mjs');
-  const html = isPage ? read(input) : build(input, !o.dry), out = o.out ?? path.join(isPage ? path.dirname(input) : input, name);
+  const html = isPage ? read(input) : build(input, !o.dry), out = o.out ?? inside(isPage ? path.dirname(input) : input, name);
   const server = http.createServer((q, r) => { q.url.startsWith('/?') || q.url === '/' ? (r.setHeader('content-type', 'text/html; charset=utf-8'), r.setHeader('content-security-policy', HOSTING), r.end(html)) : (r.statusCode = 404, r.end()); });
   await new Promise(ok => server.listen(0, '127.0.0.1', ok));
   let building = 'the page'; const b = await browser(), said = [], hints = new Set(), say = t => { if (!said.includes(t)) said.push(t); }, words = p => p.args.map(a => a.value ?? a.description ?? '').join(' '), done = () => { b.close(); server.close(); server.closeAllConnections?.(); };
@@ -282,7 +285,7 @@ async function shot(input, wanted, o) {
       const [, id, beat, at] = /^([\w-]+?)(?:--(\d+))?(?:@(\d+))?$/.exec(w) ?? [], i = info.scenes.findIndex(s => s.id === id);
       if (i < 0) throw new Error('no scene "' + (id ?? w) + '" (scenes: ' + info.scenes.map(s => s.id).join(', ') + ')');
       const n = Math.min(beat ?? info.scenes[i].beats, info.scenes[i].beats), f = path.join(out, id + '--' + n + (at ? '-at' + at : '') + '.jpg');
-      fs.writeFileSync(f, Buffer.from((await b.run('audit.still(' + i + ',' + (n - 1) + (at ? ',' + at / 100 : '') + ')')).split(',')[1], 'base64')); console.log(path.resolve(f));
+      put(f, Buffer.from((await b.run('audit.still(' + i + ',' + (n - 1) + (at ? ',' + at / 100 : '') + ')')).split(',')[1], 'base64')); console.log(path.resolve(f));
     }
     const wrong = [...await b.run('deck.errors'), ...said.filter(s => !s.startsWith('[deck]'))];
     for (const e of wrong) console.error('✗ ' + e.split('\n')[0]);
@@ -318,14 +321,15 @@ async function check(input, o) {
   if (!ours && has.some(f => f === 'report.md' || SHEETS.test(f))) throw new Error(o.out + ' has files of your own that check would overwrite (' + has.find(f => f === 'report.md' || SHEETS.test(f)) + '). Give it an empty folder: --out <dir>');
   const { b, said, hints, out, done, mb } = await stage(input, o, 'check', '?check'), found = [], sheets = [];
   const add = (level, at, msg) => { if (!found.some(f => f.at === at && f.msg === msg)) found.push({ level, at, msg }); };
-  const save = async (name, call) => { const uri = await b.run(call); if (!uri) return; const f = path.join(out, name); fs.writeFileSync(f, Buffer.from(uri.split(',')[1], 'base64')); sheets.push(f); };
+  const save = async (name, call) => { const uri = await b.run(call); if (!uri) return; const f = path.join(out, SHEETS.test(name) ? name : die('Not the name of a sheet: ' + name)); put(f, Buffer.from(uri.split(',')[1], 'base64')); sheets.push(f); };
   try {
     const info = await b.run('audit.info()'), only = o.only ? o.only.split(',') : null, tag = only ? only.join('-').slice(0, 80) + '-' : '';
+    for (const { id } of info.scenes) if (!/^[\w-]+$/.test(id)) throw new Error('"' + id + '" cannot be the id of a scene: it becomes a link and a file name, so only a to z, digits and hyphens');
     for (const id of only ?? []) if (!info.scenes.some(s => s.id === id)) throw new Error('no scene "' + id + '" (scenes: ' + info.scenes.map(s => s.id).join(', ') + ')');
     const picked = info.scenes.map((s, i) => ({ ...s, i })).filter(s => !only || only.includes(s.id));
     // Sheets from the last time go. Those of single scenes stay for ten minutes: they can belong to a check that runs beside this one.
-    for (const f of fs.readdirSync(out)) if (SHEETS.test(f) && !f.startsWith('compare') && (only ? f.replace(/\d+\.jpg$/, '') === 'beats-' + tag : !/^(beats-.*-|motion)/.test(f) || Date.now() - fs.statSync(path.join(out, f)).mtimeMs > 6e5)) fs.rmSync(path.join(out, f), { force: true });
-    if (!only) fs.writeFileSync(path.join(out, 'report.md'), '# Check\n\nnot finished\n');
+    for (const f of fs.readdirSync(out)) if (SHEETS.test(f) && !f.startsWith('compare') && (only ? f.replace(/\d+\.jpg$/, '') === 'beats-' + tag : !/^(beats-.*-|motion)/.test(f) || Date.now() - fs.lstatSync(path.join(out, f)).mtimeMs > 6e5)) fs.rmSync(path.join(out, f), { force: true });
+    if (!only) put(path.join(out, 'report.md'), '# Check\n\nnot finished\n');
 
     // every beat, finished
     const shots = picked.flatMap(s => Array.from({ length: s.beats }, (_, beat) => ({ i: s.i, id: s.id, beat }))), per = only ? 6 : 12, cols = only ? 2 : 3;
@@ -341,7 +345,7 @@ async function check(input, o) {
       for (const c of cost) if (c.ms > 12) add('warn', c.id, 'heavy: ' + c.ms.toFixed(1) + ' ms a frame on this machine, before a projector laptop gets it (aim for under 8)');
       for (const [w, h] of [[430, 860], [2560, 1080]]) { await b.size(w, h); await b.run('deck.resize()'); await save('windows-' + w + 'x' + h + '.jpg', 'audit.windows(' + w + ',' + h + ')'); }
       await b.size(1920, 1080); await b.run('deck.resize(); audit.open("notes")');
-      for (const name of ['notes', 'grid', 'help']) { await b.run('audit.open("' + name + '")'); await wait(120); const f = path.join(out, 'panels-' + name + '.jpg'); fs.writeFileSync(f, Buffer.from((await b.cmd('Page.captureScreenshot', { format: 'jpeg', quality: 80 })).data, 'base64')); sheets.push(f); }
+      for (const name of ['notes', 'grid', 'help']) { await b.run('audit.open("' + name + '")'); await wait(120); const f = path.join(out, 'panels-' + name + '.jpg'); put(f, Buffer.from((await b.cmd('Page.captureScreenshot', { format: 'jpeg', quality: 80 })).data, 'base64')); sheets.push(f); }
     }
     for (const e of await b.run('deck.errors')) add('error', e.split(': ')[0], e.slice(e.indexOf(': ') + 2));
     for (const s of said) if (!s.startsWith('[deck]')) add('error', 'console', s.split('\n').slice(0, 2).join(' ').slice(0, 300));
@@ -353,7 +357,7 @@ async function check(input, o) {
     const count = l => found.filter(f => f.level === l).length;
     const lines = found.map(f => icon[f.level] + ' ' + f.at + ': ' + f.msg);
     const head = picked.length + ' scenes, ' + shots.length + ' beats, about ' + info.length + ' spoken' + (info.minutes ? ' (asked for ' + info.minutes + ' min)' : '') + ' · ' + count('error') + ' to fix, ' + count('warn') + ' to look at';
-    if (!only) fs.writeFileSync(path.join(out, 'report.md'), ['# Check', '', head, '', ...lines.map(l => '- ' + l), '', '## Numbers in this talk', '', '| fact | value | what it means | source | slides |', '|---|---|---|---|---|', ...facts.table.map(r => '| ' + r.map(c => String(c).replace(/\|/g, '/')).join(' | ') + ' |'), ''].join('\n'));
+    if (!only) put(path.join(out, 'report.md'), ['# Check', '', head, '', ...lines.map(l => '- ' + l), '', '## Numbers in this talk', '', '| fact | value | what it means | source | slides |', '|---|---|---|---|---|', ...facts.table.map(r => '| ' + r.map(c => String(c).replace(/\|/g, '/')).join(' | ') + ' |'), ''].join('\n'));
     console.log([head, ...lines, '', 'Look at every sheet:', ...sheets.map(s => '  ' + path.resolve(s)), ...(only ? [] : ['Numbers and their sources: ' + path.resolve(path.join(out, 'report.md'))])].join('\n'));
     done();
     process.exitCode = count('error') ? 1 : 0;
@@ -382,7 +386,7 @@ function written(files) {
 }
 async function compare(before, after, o) {
   // both are read and nothing is written to dist/, so "before" can be the page that building "after" would replace
-  const folder = !after.endsWith('.html') && after, out = o.out ?? path.join(folder || path.dirname(after), 'check'), how = { out, quiet: true, dry: true, fonts: new Map() }, A = await stage(before, how, 'check', '?check'); let B;
+  const folder = !after.endsWith('.html') && after, out = o.out ?? inside(folder || path.dirname(after), 'check'), how = { out, quiet: true, dry: true, fonts: new Map() }, A = await stage(before, how, 'check', '?check'); let B;
   try {
     B = await stage(after, how, 'check', '?check');
     const both = async (x, y = x) => [await A.b.run(x), await B.b.run(y)], [was, now] = await both('audit.info()'), [fa, fb] = await both('audit.facts().table'), sums = await B.b.run('audit.facts().sums');
@@ -421,7 +425,7 @@ async function compare(before, after, o) {
     const quiet = [...B.files].filter(([f, code]) => { const id = /\bid:\s*['"]([\w-]+)/.exec(code)?.[1]; return A.files.has(f) && A.files.get(f) !== code && (A.v === B.v || !f.startsWith('lib/')) && !(f.startsWith('scenes/') ? lines.some(l => l.split(/[ :,]/)[0] === id) : lines.length); }).map(([f]) => f);
     const sheets = []; for (let k = 0; k < shots.length; k += 6) {
       const list = []; for (const { s, i, j, n } of shots.slice(k, k + 6)) { const [x, y] = await both('audit.still(' + j + ',' + n + ')', 'audit.still(' + i + ',' + n + ')'); list.push([at(s, n) + ', before', x], [at(s, n) + ', after', y]); }
-      const f = path.join(out, 'compare-' + (k / 6 + 1) + '.jpg'); fs.writeFileSync(f, Buffer.from((await B.b.run('audit.pairs(' + JSON.stringify(list) + ')')).split(',')[1], 'base64')); sheets.push(f);
+      const f = path.join(out, 'compare-' + (k / 6 + 1) + '.jpg'); put(f, Buffer.from((await B.b.run('audit.pairs(' + JSON.stringify(list) + ')')).split(',')[1], 'base64')); sheets.push(f);
     }
     const errors = async X => [...await X.b.run('deck.errors'), ...X.said.filter(s => !s.startsWith('[deck]'))].map(e => e.split('\n')[0]), [wrongA, wrongB] = [await errors(A), await errors(B)], dist = folder && path.join(folder, 'dist/index.html');
     console.log([...wrongB.map(e => '✗ after: ' + e), ...wrongA.map(e => '! before: ' + e), same + ' of ' + pairs.length + ' beats are the same in words, note and picture' + (A.v !== B.v ? ' (engine ' + A.v + ' → ' + B.v + ', which shifts light and shadows)' : ''), ...(lines.length ? ['', 'Different:', ...lines.map(l => '  ' + l)] : []),

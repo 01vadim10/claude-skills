@@ -18,6 +18,7 @@ lib/              the engine. Leave it alone.
 dist/index.html   the built page
 check/            contact sheets and report.md from the last check
 ```
+Put the files themselves into the folder: a link or a path that leads out of it is refused.
 
 ## theme.js
 
@@ -34,7 +35,7 @@ check/            contact sheets and report.md from the last check
 
 ```js
 scene({
-  id: 'first-timetable',            // also the link to this slide: page#first-timetable
+  id: 'first-timetable',            // a to z, digits, hyphens; also the link to this slide: page#first-timetable
   title: 'The first timetable',     // for the overview and screen readers
   enterWith: 'push-in',             // how it arrives; default fade
   ground: 'dark',                   // is the picture dark or light? picks the word colours
